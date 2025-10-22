@@ -1,0 +1,7 @@
+networkx
+matplotlib
+pandas
+reportlab
+pytest>=7.0.0
+streamlit>=1.24.0
+plotly>=5.18.0
