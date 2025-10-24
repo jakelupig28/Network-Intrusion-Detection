@@ -13,28 +13,143 @@ from streamlit_plotly_events import plotly_events
 
 st.set_page_config(page_title="Network Intrusion Detection", page_icon="🔍", layout="wide")
 
-# Set theme based on dark mode preference
-if dark_theme := st.sidebar.checkbox("Dark Theme", value=False):
+# Persistent state directory for storing node positions
+STATE_DIR = Path.cwd() / "state"
+STATE_DIR.mkdir(exist_ok=True)
+POSITIONS_FILE = STATE_DIR / "node_positions.json"
+
+# Initialize dark theme flag in session state (button-based toggle will control it)
+if 'dark_theme' not in st.session_state:
+    st.session_state.dark_theme = False
+
+# Apply CSS theme when dark mode is on
+def _apply_dark_css():
     st.markdown("""
         <style>
         /* Dark theme overrides */
-        .stApp {
-            background-color: #1f1f1f;
-            color: #ffffff;
+        body, .stApp, .block-container, .main, .streamlit-expanderHeader, .css-1y4p8pa { 
+            background-color: #121212 !important;
+            color: #e6e6e6 !important;
         }
-        .streamlit-expanderHeader {
-            color: #ffffff;
+        .stButton>button, .stDownloadButton>button {
+            background-color: #222 !important;
+            color: #fff !important;
+            border-color: #444 !important;
         }
-        .stDownloadButton {
-            color: #ffffff;
-            border-color: #555555;
+        .stTextInput>div>input, textarea, .stSelectbox>div {
+            background-color: #1f1f1f !important;
+            color: #e6e6e6 !important;
+            border-color: #333 !important;
         }
-        .stTextInput, .stSelectbox {
-            background-color: #2d2d2d;
-            color: #ffffff;
+        /* DataFrame/table styling */
+        .stDataFrame, .stDataFrame table, .stDataFrame thead, .stDataFrame tbody, .stDataFrame thead th, .stDataFrame tbody td {
+            background-color: #121212 !important;
+            color: #e6e6e6 !important;
+            border-color: #222 !important;
+        }
+        .stDataFrame thead th, .stDataFrame tbody td {
+            background-color: #121212 !important;
+            color: #e6e6e6 !important;
+        }
+        .stDataFrame tbody tr:nth-child(even) td { background-color: #141414 !important; }
+        .stDataFrame tbody tr td { border-color: #222 !important; }
+
+        /* Sidebar targets */
+        [data-testid="stSidebar"] {
+            background-color: #121212 !important;
+            color: #e6e6e6 !important;
+        }
+        [data-testid="stSidebar"] * {
+            background-color: transparent !important;
+            color: #e6e6e6 !important;
+        }
+
+        /* File uploader, inputs and buttons */
+        .stFileUploader, .stFileUploader * {
+            background-color: #1b1b1b !important;
+            color: #e6e6e6 !important;
+            border-color: #333 !important;
+        }
+        input[type="file"] {
+            background-color: #1f1f1f !important;
+            color: #e6e6e6 !important;
+            border-color: #333 !important;
+        }
+        .stTextInput>div>input, .stNumberInput>div>input, textarea, select, .stTextInput input {
+            background-color: #1f1f1f !important;
+            color: #e6e6e6 !important;
+            border: 1px solid #333 !important;
+        }
+        /* Buttons (including download/export) - always dark, not only on hover */
+        .stButton>button, .stDownloadButton>button, .stDownloadButton, .stButton {
+            background-color: #222 !important;
+            color: #fff !important;
+            border-color: #444 !important;
+            box-shadow: none !important;
+        }
+        /* Disabled buttons/controls */
+        .stButton>button[disabled], .stDownloadButton>button[disabled], .stDownloadButton[disabled] {
+            background-color: #2a2a2a !important;
+            color: #7f7f7f !important;
+            border-color: #333 !important;
+        }
+        /* File uploader inner box and drop area */
+        .css-1v3fvcr, .css-1d391kg, .css-1n8g0b6, .css-1n8g0b6 * {
+            background-color: #1b1b1b !important;
+            color: #e6e6e6 !important;
+            border-color: #333 !important;
+        }
+        /* Top header / toolbar / page background */
+        header, [data-testid="stHeader"], [data-testid="stToolbar"],
+        [data-testid="stAppViewContainer"], .css-18e3th9, .css-1v0mbdj, .css-1lcbmhc {
+            background-color: #0f0f0f !important;
+            color: #e6e6e6 !important;
+        }
+        /* Title / page header stripe */
+        .css-1d391kg, .css-1v3fvcr, .css-15tx938 {
+            background-color: #0f0f0f !important;
+            color: #e6e6e6 !important;
+        }
+        /* Specific Streamlit-emotion output directory text (versioned class) */
+        .st-emotion-cache-3qzj0x p, .st-emotion-cache-3qzj0x {
+            color: #ffffff !important;
+        }
+        /* Analysis results container (versioned class from your runtime) */
+        .gdg-s1dgczr6, .gdg-s1dgczr6 * {
+            background-color: #121212 !important;
+            color: #e6e6e6 !important;
+            border-color: #222 !important;
+        }
+        /* Export Network button specific runtime classes */
+        .st-emotion-cache-5qfegl, .st-emotion-cache-5qfegl.e8vg11g2, .e8vg11g2, .st-emotion-cache-5qfegl * {
+            background-color: #222 !important;
+            color: #ffffff !important;
+            border-color: #444 !important;
+        }
+        /* Force table and analysis text to be visible in dark mode */
+        .stDataFrame table td, .stDataFrame table th, .stDataFrame * {
+            color: #ffffff !important;
+            background-color: #121212 !important;
+            border-color: #222 !important;
+        }
+        /* Generic text elements used by Streamlit outputs */
+        .stMarkdown, .stMarkdown p, .stText, .stText p, .streamlit-expanderHeader, .stExpander, .stExpander * {
+            color: #e6e6e6 !important;
+        }
+        /* Ensure messages and info/warning text are readable */
+        .stInfo, .stWarning, .stSuccess, .stError, .stException, .stAlert, [data-testid="stMessage"] {
+            color: #e6e6e6 !important;
+            background-color: #141414 !important;
+            border-color: #222 !important;
+        }
+        /* Additional guard for runtime-generated analysis classes */
+        .gdg-s1dgczr6 p, .gdg-s1dgczr6 td, .gdg-s1dgczr6 * {
+            color: #e6e6e6 !important;
         }
         </style>
     """, unsafe_allow_html=True)
+
+# Do not apply dark CSS here; apply after sidebar so the user's toggle takes effect immediately
 
 
 def create_network_graph(df: pd.DataFrame, flagged_nodes=None, dark_theme=False, highlight_nodes=None) -> go.Figure:
@@ -71,9 +186,34 @@ def create_network_graph(df: pd.DataFrame, flagged_nodes=None, dark_theme=False,
     close_cent = nx.closeness_centrality(G)
     
     # Use saved positions or calculate new layout
-    pos = st.session_state.node_positions if st.session_state.node_positions else nx.spring_layout(G, k=1, iterations=50)
-    # Save positions for persistence
-    st.session_state.node_positions = pos
+    # session_state.node_positions is stored as a serializable dict {node: [x,y]}
+    if st.session_state.get('node_positions'):
+        try:
+            saved = st.session_state.node_positions
+            # compute a layout then override coordinates for nodes we have saved positions for
+            computed = nx.spring_layout(G, k=1, iterations=50)
+            for n in computed:
+                if str(n) in saved:
+                    sx, sy = saved[str(n)]
+                    computed[n] = (float(sx), float(sy))
+            pos = computed
+        except Exception:
+            pos = nx.spring_layout(G, k=1, iterations=50)
+    else:
+        pos = nx.spring_layout(G, k=1, iterations=50)
+
+    # Persist positions to session state and disk in a serializable form
+    try:
+        pos_serializable = {str(n): [float(pos[n][0]), float(pos[n][1])] for n in G.nodes()}
+        st.session_state.node_positions = pos_serializable
+        try:
+            POSITIONS_FILE.write_text(json.dumps(pos_serializable))
+        except Exception:
+            # fail silently on disk write errors
+            pass
+    except Exception:
+        # if something goes wrong, don't crash the UI
+        pass
     
     # Extract node coordinates and stats
     node_x = []
@@ -226,8 +366,12 @@ uploads_dir.mkdir(exist_ok=True)
 # Sidebar settings
 with st.sidebar:
     st.header("Settings")
-    # Dark theme is now handled at the top level
-    
+
+    # Dark mode toggle (checkbox switch)
+    dark_toggle = st.checkbox("Dark Mode", value=st.session_state.get('dark_theme', False), help="Toggle dark mode on/off")
+    st.session_state.dark_theme = bool(dark_toggle)
+
+    st.markdown("---")
     # Uploads management
     st.subheader("Uploads Management")
     uploaded_files = list(uploads_dir.glob("*.csv"))
@@ -243,6 +387,19 @@ with st.sidebar:
     else:
         st.info("Upload storage: empty")
 
+    st.markdown("---")
+    # Positions controls
+    st.subheader("Node Positions")
+    if st.button("Reset Saved Positions"):
+        st.session_state.node_positions = None
+        if POSITIONS_FILE.exists():
+            try:
+                POSITIONS_FILE.unlink()
+            except Exception:
+                pass
+        st.success("Saved node positions cleared")
+        st.experimental_rerun()
+
 # Initialize session state
 if 'selected_node' not in st.session_state:
     st.session_state.selected_node = None
@@ -251,27 +408,39 @@ if 'search_terms' not in st.session_state:
 if 'node_stats' not in st.session_state:
     st.session_state.node_stats = None
 if 'node_positions' not in st.session_state:
-    st.session_state.node_positions = None
+    # attempt to load persisted positions from disk
+    if POSITIONS_FILE.exists():
+        try:
+            data = json.loads(POSITIONS_FILE.read_text())
+            st.session_state.node_positions = data
+        except Exception:
+            st.session_state.node_positions = None
+    else:
+        st.session_state.node_positions = None
 if 'use_regex' not in st.session_state:
     st.session_state.use_regex = False
 
-    # Add search to sidebar
-    with st.sidebar:
-        st.subheader("🔍 Search Nodes")
-        search_input = st.text_input("Search nodes (comma-separated terms)", 
-                                help="Enter search terms separated by commas. Example: 192.168, .1.100")
-        st.session_state.use_regex = st.checkbox("Use Regex Search", 
-                                               value=st.session_state.use_regex,
-                                               help="Enable regex pattern matching (e.g. '192\.168\..+')")
-        if search_input:
-            st.session_state.search_terms = [term.strip() for term in search_input.split(",") if term.strip()]
-        else:
+# Add search controls to sidebar (re-open sidebar)
+with st.sidebar:
+    st.subheader("🔍 Search Nodes")
+    search_input = st.text_input("Search nodes (comma-separated terms)", 
+                            help="Enter search terms separated by commas. Example: 192.168, .1.100")
+    st.session_state.use_regex = st.checkbox("Use Regex Search", 
+                                           value=st.session_state.use_regex,
+                                           help="Enable regex pattern matching (e.g. '192\\.168\\..+')")
+    if search_input:
+        st.session_state.search_terms = [term.strip() for term in search_input.split(",") if term.strip()]
+    else:
+        st.session_state.search_terms = []
+    
+    if st.session_state.search_terms:
+        if st.button("Clear Search"):
             st.session_state.search_terms = []
-        
-        if st.session_state.search_terms:
-            if st.button("Clear Search"):
-                st.session_state.search_terms = []
-                st.rerun()
+            st.experimental_rerun()
+
+# Apply dark-mode CSS after sidebar controls so the user's toggle takes effect immediately
+if st.session_state.get('dark_theme'):
+    _apply_dark_css()
 
 # Main tabs (placed after sidebar definition)
 tabs = st.tabs(["Upload & Analyze", "Demo (one-click)", "About"])
@@ -315,7 +484,7 @@ with tabs[0]:
                 fig = create_network_graph(
                     df, 
                     flagged, 
-                    dark_theme,
+                    st.session_state.dark_theme,
                     highlight_nodes=st.session_state.search_terms
                 )
                 
@@ -346,7 +515,7 @@ with tabs[0]:
                                 if st.button("Clear Selection"):
                                     st.session_state.selected_node = None
                                     st.session_state.node_stats = None
-                                    st.rerun()
+                                    st.experimental_rerun()
                             with col2:
                                 st.download_button(
                                     "📥 Download Node Stats",
@@ -455,7 +624,7 @@ with tabs[1]:
             # Render interactive Plotly graph
             flag_csv = out_demo / "flagged_nodes.csv"
             flagged = pd.read_csv(flag_csv) if flag_csv.exists() else None
-            fig = create_network_graph(df, flagged, dark_theme)
+            fig = create_network_graph(df, flagged, st.session_state.dark_theme)
             progress.empty()
             
             # Display graph and handle clicks
@@ -471,7 +640,7 @@ with tabs[1]:
                     st.markdown(st.session_state.selected_node.replace("<br>", "\n"))
                     if st.button("Clear Selection"):
                         st.session_state.selected_node = None
-                        st.rerun()
+                        st.experimental_rerun()
             
             # Show results
             st.subheader("Analysis Results")
